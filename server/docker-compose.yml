@@ -1,0 +1,29 @@
+# Local development database. Not for production.
+# Usage (from this folder):  docker compose up -d
+# Reads POSTGRES_* values from server/.env (copy .env.example first).
+name: van-track
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: van-track-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vantrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env (copy .env.example first)}
+      POSTGRES_DB: ${POSTGRES_DB:-van_track}
+    ports:
+      # Bound to this computer only, so nothing else on the network can reach it.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18+ images expect the volume at /var/lib/postgresql
+      - postgres_data:/var/lib/postgresql
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:
