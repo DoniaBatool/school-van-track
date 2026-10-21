@@ -158,6 +158,38 @@ Source of truth for the overall plan: [SYSTEM_BUILD_GUIDE.md](SYSTEM_BUILD_GUIDE
 - **Decision:** The plain code is shown to the school admin only once, at creation. Only a hash is stored. Issuing a new code revokes the user's earlier unused code (one active code per user). Used/expired/revoked codes stay as hashed history with timestamps and issuer id (audit). A school admin can issue a new code for the same number (new phone) or change the number then issue a code, only for users of their own school. Changing the number or re-login can revoke old sessions and device tokens.
 - **Reason:** Safe for children's data (guide section 11), simple for admins, auditable.
 
+### D-017 — One phone number belongs to one school (default); school-picker login kept as a saved alternative
+- **Date:** 2026-10-21
+- **Status:** Decided (by Donia) - default now, alternative saved for later
+- **Decision (now):** `users.phone` stays globally unique, so one number = one user = one school. The school comes from the JWT.
+- **Saved alternative (switch only if needed):** one phone can belong to several schools (e.g. a parent with children in two schools). Needed changes: unique key becomes (school_id, phone) or a separate `persons` table + `school_memberships` (person_id, school_id, role); login asks "which school?" after the code check (or the code is tied to a school); JWT carries the chosen school_id; the app shows a school switcher. Isolation rules (school_id from JWT, Row Level Security) stay the same. Keep login code and JWT creation behind one function so this is a contained change.
+- **Reason:** simplest and safest for the pilot; the alternative is documented so the move is cheap.
+
+### D-018 — Payment: pilot = free trial + bank transfer/invoice; gateway later (admin web page only)
+- **Date:** 2026-10-21
+- **Status:** Decided (by Donia); one detail still open (see below)
+- **Decision:** Each school gets a 1-month free trial. The trial end date lives on the server in the `schools` table (`trial_ends_at`, plus `plan_status`), so the app cannot change it. After the trial the school pays Donia outside the app (bank transfer or invoice at first). Donia then sets the school to active (script first, admin panel later).
+- **What is shown after the trial ends:** only the school admin sees a message ("Trial ended, contact us to renew"). Parents see no payment message. There is no payment form, card entry or Subscribe button in the mobile app.
+- **Later:** when there are many schools, a web payment page (JazzCash/Easypaisa/card via a Pakistani gateway) may be added to the admin web panel only, never to the mobile app. Gateway terms and fees must be checked on official pages at that time.
+- **Reason:** the school (not the parent) is the customer; avoids Google Play billing rules for in-app digital subscriptions (checked 2026-10-21: the policy page did not state a business-to-business exemption, so re-check before P7); no gateway cost or integration work for the pilot.
+- **Not used:** YOUPI PG repo (India UPI gateway, experimental, reads bank SMS/Gmail, "Commercial" licence) - unsuitable for Pakistan and for payment confirmation.
+- **Unpaid after the trial:** see D-019 (grace period, option A).
+
+### D-019 — Grace period after trial, and APK/code protection rules
+- **Date:** 2026-10-21
+- **Status:** Decided (by Donia)
+- **Grace period (option A):** when a school's trial ends unpaid, tracking keeps working for a grace period (proposed 7 days, configurable per school) and only the school admin sees a warning. After the grace period, tracking is blocked by the server for that school. Parents see no payment message. The server checks `trial_ends_at`/`plan_status` on login and on trip/location APIs.
+- **APK / code protection (cannot be made impossible to copy, only hard and pointless):**
+  1. Everything of value stays on the server: login, authorization, school data, trial dates, ETA. The app ships no secrets (no DB password, JWT secret, FCM server key, admin keys).
+  2. Release builds only (Hermes bytecode is the Expo default); never ship debug builds.
+  3. Distribute the APK by invitation only (Firebase App Distribution), no public download link.
+  4. The app is useless without an admin-issued login code, even if the APK is forwarded.
+  5. Restrict the Google Maps key to the package name + SHA-1.
+  6. Contract/NDA with each school forbidding copying or reverse engineering (Donia to get legal advice).
+  7. Keep the GitHub repo private; `.env` and keystores never committed.
+  8. Optional after P7, only with Donia's approval: Google Play Integrity check so the server can verify requests come from the genuine app.
+- **Reason:** protects children's data and Donia's work without paid obfuscation tools.
+
 ---
 
 ## Still open

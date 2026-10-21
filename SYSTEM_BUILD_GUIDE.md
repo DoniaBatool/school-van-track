@@ -212,6 +212,8 @@ Qeematein andaza hain aur badalti rehti hain.
 - Driver ki apni privacy: location sirf trip ke dauran track ho.
 - Server ke secrets (.env) kabhi app mein na rakhein; Maps API key restrict karein.
 - Rate limiting aur input validation lagayein.
+- APK/code ki hifazat (D-019): asli logic server par, app mein koi secret nahi, sirf release build, APK sirf invite se (Firebase App Distribution), admin ke code ke bina app kaam na kare, Maps key package + SHA-1 se restrict, school ke saath contract/NDA, GitHub repo private. Code copy hona bilkul rokna mumkin nahi, sirf mushkil aur be-faida banate hain.
+- Trial khatam hone par (D-018, D-019): sirf school admin ko message, parents ko nahi; grace period (7 din, per school) ke baad server tracking band kar deta hai.
 
 ## 12. Common masle aur hal
 
@@ -244,3 +246,4 @@ Main in mein se kisi bhi hissay ka **asli code** likh kar de sakta hoon: backend
 | 2026-10-19 | §2 (Backend, Database, Auth rows) and §6 Phase 2 steps 1–3 updated to match DECISIONS.md: D-001 Fastify, D-002 Drizzle, D-003 Firebase phone OTP with no self-signup. |
 | 2026-10-20 | §2 Auth row, §6 Phase 1 step 3, §6 Phase 2 step 3 and §10 Firebase row updated: MVP login is phone number + admin-issued one-time code (no SMS); Firebase only for FCM; Firebase phone OTP planned as a later update (DECISIONS.md D-003 amendment, D-011). |
 | 2026-10-20 | §2 Hosting row updated (D-013). Multi-school design (D-012): one database, `school_id` on every school-owned table, Row Level Security, per-school feature flags; roles parent/driver/school_admin/super_admin. Package name com.doniabatool.vantrack (D-014). |
+| 2026-10-21 | §11 updated with APK/code protection rules and trial/grace-period behaviour (D-018, D-019). |

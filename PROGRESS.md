@@ -23,7 +23,7 @@
 P1 - Initial schema (8 tables) is verified on real PostgreSQL: migration applied and 31/31 DB tests pass (2026-10-20), plus 46 offline tests. Next is the multi-school change (D-012) and the login-code table (D-003 amendment, D-016).
 
 ## Next
-1. Migration 0001: `schools`, `school_features`, `login_codes`; `school_id` on users/vans/children with cross-school link protection; roles `school_admin` and `super_admin`; Row Level Security; isolation tests.
+1. Migration 0001: `schools` (with `trial_ends_at`, `plan_status`, D-018), `school_features`, `login_codes`; `school_id` on users/vans/children with cross-school link protection; roles `school_admin` and `super_admin`; Row Level Security; isolation tests.
 2. Seed script (D-015): create a school, first super_admin, and load parents/children/drivers/vans from CSV; issue login codes.
 3. Auth: login code + phone -> verify hash -> own JWT (role + school_id), rate limits.
 4. Trip start/end and location APIs with validation and rate limiting.
@@ -68,3 +68,6 @@ P1 - Initial schema (8 tables) is verified on real PostgreSQL: migration applied
 | 2026-10-20 (noon) | Login changed to admin-issued one-time code, no SMS (D-003 amendment); Firebase phone OTP planned as a later paid update (D-011). Guide §2/§6/§10 updated. Added open decision: multiple schools. Local DB: Docker port conflicts with Donia's other containers (5432, 5433 in use) → use port 54329. | Docs only, no code change | Donia: finish DB check on port 54329; answer multi-school + package name; then add `login_codes` table + admin seed |
 | 2026-10-20 (evening) | Decided: multi-school design (D-012), Railway + Vercel hosting (D-013), package name com.doniabatool.vantrack (D-014, set in `mobile/app.json`). Guide §2 Hosting row updated. Schema change (schools, school_features, login_codes, school_id) planned, not built. | No code change | Donia: DB check result; OK on admin-panel flow; then schema change |
 | 2026-10-20 (night) | Decided option B: seed script for the pilot, admin panel after P3 (D-015); login code lifecycle (D-016). Docker DB moved to port 54330 because a native Postgres uses 54329. | Migration applied; DB integration tests 31/31 pass on Donia's Mac; 46 offline pass | Multi-school migration, seed script, auth |
+| 2026-10-21 | D-017: one phone = one school for now; school-picker login saved as alternative. Checked Google Play fees/payout for Pakistan (answered in chat, nothing built). | Docs only | Multi-school migration, seed script, auth |
+| 2026-10-21 (later) | D-018 payment decision (trial + bank transfer; gateway later on admin web page). Reviewed YOUPI PG repo: not suitable (India UPI, experimental). | Docs only | Multi-school migration (grace period decided in D-019) |
+| 2026-10-21 (afternoon) | D-019: grace period option A (7 days, per school) and APK/code protection rules saved; guide section 11 updated. | Docs only | Multi-school migration: schools (trial_ends_at, plan_status, grace_days), school_features, login_codes, school_id, RLS, tests |
