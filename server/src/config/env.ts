@@ -15,6 +15,20 @@ export interface Env {
   HOST: string;
   PORT: number;
   LOG_LEVEL: LogLevel;
+  /** true behind a hosting proxy (Railway), so the real client IP is used for rate limits. */
+  TRUST_PROXY: boolean;
+  DATABASE_URL?: string;
+  JWT_SECRET?: string;
+  LOGIN_CODE_PEPPER?: string;
+  ACCESS_TOKEN_MINUTES: number;
+  REFRESH_TOKEN_DAYS: number;
+}
+
+/** Secrets and settings the running API cannot work without. */
+export interface ServerEnv extends Env {
+  DATABASE_URL: string;
+  JWT_SECRET: string;
+  LOGIN_CODE_PEPPER: string;
 }
 
 export class EnvError extends Error {
@@ -55,6 +69,29 @@ function port(value: string | undefined, fallback: number, issues: string[]): nu
   return fallback;
 }
 
+function bool(value: string | undefined, key: string, issues: string[]): boolean {
+  if (value === undefined) return false;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  issues.push(`${key} must be "true" or "false" (got "${value}")`);
+  return false;
+}
+
+function intInRange(value: string | undefined, fallback: number, min: number, max: number, key: string, issues: string[]): number {
+  if (value === undefined) return fallback;
+  if (/^\d+$/.test(value)) {
+    const n = Number(value);
+    if (n >= min && n <= max) return n;
+  }
+  issues.push(`${key} must be an integer between ${min} and ${max} (got "${value}")`);
+  return fallback;
+}
+
+function secret(value: string | undefined, key: string, issues: string[]): string | undefined {
+  if (value !== undefined && value.length < 32) issues.push(`${key} must be at least 32 characters`);
+  return value;
+}
+
 export function loadEnv(source: Source = process.env): Env {
   const issues: string[] = [];
   const env: Env = {
@@ -62,7 +99,20 @@ export function loadEnv(source: Source = process.env): Env {
     HOST: read(source, 'HOST') ?? '0.0.0.0',
     PORT: port(read(source, 'PORT'), 3000, issues),
     LOG_LEVEL: oneOf(read(source, 'LOG_LEVEL'), LOG_LEVELS, 'info', 'LOG_LEVEL', issues),
+    TRUST_PROXY: bool(read(source, 'TRUST_PROXY'), 'TRUST_PROXY', issues),
+    DATABASE_URL: read(source, 'DATABASE_URL'),
+    JWT_SECRET: secret(read(source, 'JWT_SECRET'), 'JWT_SECRET', issues),
+    LOGIN_CODE_PEPPER: secret(read(source, 'LOGIN_CODE_PEPPER'), 'LOGIN_CODE_PEPPER', issues),
+    ACCESS_TOKEN_MINUTES: intInRange(read(source, 'ACCESS_TOKEN_MINUTES'), 15, 1, 1440, 'ACCESS_TOKEN_MINUTES', issues),
+    REFRESH_TOKEN_DAYS: intInRange(read(source, 'REFRESH_TOKEN_DAYS'), 60, 1, 365, 'REFRESH_TOKEN_DAYS', issues),
   };
   if (issues.length > 0) throw new EnvError(issues);
   return env;
+}
+
+/** Used by server.ts: the API refuses to start without its database URL and secrets. */
+export function requireServerEnv(env: Env): ServerEnv {
+  const missing = (['DATABASE_URL', 'JWT_SECRET', 'LOGIN_CODE_PEPPER'] as const).filter((k) => !env[k]);
+  if (missing.length > 0) throw new EnvError(missing.map((k) => `${k} is required to run the server`));
+  return env as ServerEnv;
 }

@@ -26,6 +26,13 @@ P0 Setup · P1 Backend core · P2 Live tracking · P3 Mobile MVP (Android) · P4
 - Work one phase at a time. MVP first (one van, Android only). NFC only after tracking is stable.
 - At the end of every step: update `PROGRESS.md` before saying it's done.
 
+#### When a phase is finished (Donia's request, 2026-10-22)
+As soon as the last step of a phase is done and its tests pass, tell Donia in the chat, in simple Roman Urdu, before anything else:
+1. "Phase Px complete" with what was built and the test result (including anything only Donia can verify on her Mac or phone).
+2. What she must do herself before the next phase (accounts, keys, devices), copied from "Blocked / needs Donia" in `PROGRESS.md`.
+3. A ready-to-paste first message for a new session, in this form: `Phase Px+1 shuru karo: <phase name>. PROGRESS.md aur DECISIONS.md padho, 3-4 line mein batao hum kahan hain, phir /project-workflow chalao.`
+Then mark the phase done in `PROGRESS.md` (table, overall %, session log). Nothing needs to be added to the Claude Project instructions: new sessions read `CLAUDE.md` and `PROGRESS.md` first.
+
 ### Build rules
 - Follow the guide's stack (§2) and architecture (§3). No new libraries, paid services or stack changes without asking Donia (e.g. the paid Transistorsoft location library needs approval).
 - Children's data (guide §11) — non-negotiable:
@@ -64,6 +71,7 @@ Whenever a new `.md`, `.pdf` or other document file is created, immediately add 
 | `CLAUDE.md` | Rules for Claude + this file index | Every session |
 | `README.md` | Project overview, stack, setup and how to run, Docs index | Onboarding; kept current after significant changes |
 | `mobile/AGENTS.md` | Expo's own guidance for AI agents (from the SDK 58 template): check versioned Expo docs, use `npx expo install`, never edit generated `android/`/`ios/` | Before any change in `mobile/` |
+| `server/seed/example.csv` | Example CSV (fake data) for the seed script: one row per child with parent, van and driver columns | Template for loading a school; real files are `*.local.csv` and never committed |
 
 ---
 

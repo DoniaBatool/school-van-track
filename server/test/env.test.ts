@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EnvError, loadEnv } from '../src/config/env.js';
+import { EnvError, loadEnv, requireServerEnv } from '../src/config/env.js';
 
 describe('loadEnv', () => {
   it('applies safe defaults when nothing is set', () => {
@@ -8,6 +8,9 @@ describe('loadEnv', () => {
       HOST: '0.0.0.0',
       PORT: 3000,
       LOG_LEVEL: 'info',
+      TRUST_PROXY: false,
+      ACCESS_TOKEN_MINUTES: 15,
+      REFRESH_TOKEN_DAYS: 60,
     });
   });
 
@@ -23,6 +26,9 @@ describe('loadEnv', () => {
       HOST: '127.0.0.1',
       PORT: 8080,
       LOG_LEVEL: 'warn',
+      TRUST_PROXY: false,
+      ACCESS_TOKEN_MINUTES: 15,
+      REFRESH_TOKEN_DAYS: 60,
     });
   });
 
@@ -56,5 +62,35 @@ describe('loadEnv', () => {
       expect(err).toBeInstanceOf(EnvError);
       expect((err as EnvError).issues).toHaveLength(2);
     }
+  });
+});
+
+describe('loadEnv: auth settings', () => {
+  const secret = 'x'.repeat(32);
+
+  it('reads secrets and token lifetimes', () => {
+    const env = loadEnv({ JWT_SECRET: secret, LOGIN_CODE_PEPPER: secret, DATABASE_URL: 'postgres://x', ACCESS_TOKEN_MINUTES: '5', REFRESH_TOKEN_DAYS: '30', TRUST_PROXY: 'true' });
+    expect(env).toMatchObject({ JWT_SECRET: secret, ACCESS_TOKEN_MINUTES: 5, REFRESH_TOKEN_DAYS: 30, TRUST_PROXY: true });
+  });
+
+  it('rejects short secrets', () => {
+    expect(() => loadEnv({ JWT_SECRET: 'short' })).toThrow(/JWT_SECRET must be at least 32/);
+    expect(() => loadEnv({ LOGIN_CODE_PEPPER: 'short' })).toThrow(/LOGIN_CODE_PEPPER must be at least 32/);
+  });
+
+  it.each([['ACCESS_TOKEN_MINUTES', '0'], ['ACCESS_TOKEN_MINUTES', '1441'], ['REFRESH_TOKEN_DAYS', '0'], ['REFRESH_TOKEN_DAYS', '366'], ['REFRESH_TOKEN_DAYS', 'abc'], ['TRUST_PROXY', 'yes']])(
+    'rejects %s=%s',
+    (key, value) => {
+      expect(() => loadEnv({ [key]: value })).toThrow(EnvError);
+    },
+  );
+
+  it('requireServerEnv lists everything that is missing', () => {
+    expect(() => requireServerEnv(loadEnv({}))).toThrow(/DATABASE_URL[\s\S]*JWT_SECRET[\s\S]*LOGIN_CODE_PEPPER/);
+  });
+
+  it('requireServerEnv passes when all three are set', () => {
+    const env = requireServerEnv(loadEnv({ JWT_SECRET: secret, LOGIN_CODE_PEPPER: secret, DATABASE_URL: 'postgres://x' }));
+    expect(env.DATABASE_URL).toBe('postgres://x');
   });
 });

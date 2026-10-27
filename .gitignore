@@ -44,3 +44,7 @@ Thumbs.db
 
 # pnpm store created by Claude's Linux VM
 .pnpm-store/
+
+# Seed files hold real parent phone numbers and login codes: never commit them
+server/seed/*.local.csv
+server/seed-output/

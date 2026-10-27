@@ -6,7 +6,7 @@ One React Native (Expo) app for school van tracking, with role-based screens for
 live GPS tracking, NFC board/alight check-ins, push notifications and ETA — backed by a Node.js + Socket.io server.
 
 ## Status
-**Phase P0 (Setup) — in progress; P1 (Backend core) started.** `server/` has a health check, the database schema (8 tables) and migrations; `mobile/` is a blank Expo app. Google Cloud / Firebase setup and the app name are pending. See [`PROGRESS.md`](PROGRESS.md).
+**Phase P0 (Setup) — in progress; P1 (Backend core) started.** `server/` has a health check, the database schema (12 tables) with migrations, the seed script and the login API; `mobile/` is a blank Expo app. Google Cloud / Firebase setup and the app name are pending. See [`PROGRESS.md`](PROGRESS.md).
 
 ## Features (planned)
 - **Driver:** phone + one-time code login, Start/End Trip, background GPS (foreground service), NFC tap for board/alight, emergency/delay message.
@@ -81,6 +81,12 @@ pnpm build && pnpm start  # production build
 | `HOST` | `0.0.0.0` | `0.0.0.0` lets a phone on the same Wi-Fi reach the dev server |
 | `PORT` | `3000` | 1–65535 |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
+| `DATABASE_URL` | none | **Required to run the server.** Postgres connection string |
+| `JWT_SECRET` | none | **Required to run the server.** At least 32 characters; `openssl rand -hex 32`. Never share it |
+| `LOGIN_CODE_PEPPER` | none | **Required to run the server.** Same value the seed script used |
+| `ACCESS_TOKEN_MINUTES` | `15` | 1-1440 |
+| `REFRESH_TOKEN_DAYS` | `60` | 1-365, renewed every time the app uses it |
+| `TRUST_PROXY` | `false` | `true` on Railway so rate limits see the real client IP |
 
 The server refuses to start if any variable is invalid.
 
@@ -92,11 +98,11 @@ cp .env.example .env
 # password in DATABASE_URL and TEST_DATABASE_URL where it says <password>.
 docker compose up -d          # starts PostgreSQL 18 on 127.0.0.1:5432
 docker compose ps             # wait until it says "healthy"
-pnpm db:migrate               # creates the 8 tables in the dev database
+pnpm db:migrate               # creates the tables in the dev database
 ```
 Check the database (also run this after any schema change):
 ```bash
-pnpm test:db                  # applies the migration to the _test database and checks 31 safety rules
+pnpm test:db                  # applies the migrations to the _test database and checks 142 safety, school-isolation, seed, login, trip and location rules
 pnpm test                     # all tests (database tests are skipped if TEST_DATABASE_URL is not set)
 ```
 Changing the schema: edit `src/db/schema.ts`, then `pnpm db:generate` (creates a new file in `drizzle/`), then `pnpm db:migrate`.
@@ -115,13 +121,34 @@ Add libraries with `npx expo install <package>` so versions match the Expo SDK.
 
 > If `node_modules` already exists from another machine (e.g. Claude's Linux environment), run `rm -rf node_modules && pnpm install` first.
 
-## Database (8 tables)
-`users` (pre-registered by admin, phone = login key) · `vans` · `children` · `trips` · `locations` · `nfc_tags` · `events` (board/alight) · `device_tokens` (FCM). Design decisions: [`DECISIONS.md`](DECISIONS.md) D-006 to D-008.
+## Database (12 tables)
+`schools` · `school_features` · `users` (pre-registered by admin, phone = login key) · `login_codes` · `auth_sessions` · `vans` · `children` · `trips` · `locations` · `nfc_tags` · `events` (board/alight) · `device_tokens` (FCM). Design decisions: [`DECISIONS.md`](DECISIONS.md) D-006 to D-008.
 
 ## API endpoints
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/health` | Public | Liveness check → `{ "status": "ok", "uptimeSeconds": n }` |
+| POST | `/auth/login` | Public (rate limited) | `{ phone, code }` → `{ accessToken, expiresInSeconds, refreshToken, user, schoolAccess? }` (`schoolAccess` only for school admins). 401 for any credential problem, 403 if the school's plan is over, 429 when too many attempts |
+| POST | `/auth/refresh` | Refresh token | `{ refreshToken }` → new access token (same refresh token, life renewed) |
+| POST | `/auth/logout` | Refresh token | `{ refreshToken }` → 204 (idempotent). The user needs a new code to sign in again |
+| GET | `/me` | Bearer access token | Profile + school name (+ plan state for school admins only) |
+| POST | `/trips/start` | Driver | Start a trip on the driver's van. 201 new, 200 if already running, 409 no van |
+| POST | `/trips/end` | Driver | End the active trip (404 if none) |
+| GET | `/trips/active` | Driver | `{ trip }` or `{ trip: null }` |
+| POST | `/locations` | Driver | `{ points: [{ lat, lng, recordedAt, accuracyM?, speedMps?, headingDeg? }] }` (1-50) → `{ stored, ignored }`. 409 without an active trip |
+| GET | `/children` | Parent | Own children with van name and `tripActive` |
+| GET | `/children/:childId/location` | Parent | Latest van position, only during an active trip; 404 for anyone else's child |
+
+## Seed the pilot school
+
+Loads one school, its drivers, vans, parents and children, and creates a one-time login code for each parent and driver (DECISIONS D-015, D-022). Run inside `server/`, after `pnpm db:migrate`.
+
+1. Copy `seed/example.csv` to `seed/<school>.local.csv` and fill in the real data (one row per child; a parent with two children has two rows; a child without a van leaves the four van/driver columns empty). `*.local.csv` is git-ignored because it holds parents' phone numbers.
+2. Check the file only: `pnpm seed --school "Meritorious School" --csv seed/meritorious.local.csv --dry-run`
+3. Load it: `pnpm seed --school "Meritorious School" --trial-ends 2026-12-31 --csv seed/meritorious.local.csv` (`--trial-ends` = last day of the free trial, required the first time).
+4. Open `seed-output/login-codes-...csv`: each row has the code and a `whatsapp_link`; click it, WhatsApp opens with the message ready, press Send. Delete the file afterwards (the database keeps only hashes).
+
+Running it again with the same file is safe. Use `--reissue` to replace codes (e.g. a parent changed phone: fix the number in the file, run with `--reissue`). `.env` needs `LOGIN_CODE_PEPPER` (back it up), `SEED_SUPER_ADMIN_PHONE` and `SEED_SUPER_ADMIN_NAME`.
 
 ## Docs index
 
@@ -133,3 +160,4 @@ Add libraries with `npx expo install <package>` so versions match the Expo SDK.
 | [`DECISIONS.md`](DECISIONS.md) | Decisions with date and reason; still-open decisions | Before any tech/product choice |
 | [`CLAUDE.md`](CLAUDE.md) | Rules and file index for Claude | Every Claude session |
 | [`README.md`](README.md) | This overview and docs index | Onboarding |
+| [`server/seed/example.csv`](server/seed/example.csv) | Example CSV (fake data) for `pnpm seed`: one row per child with parent, van and driver columns | Copy it to `seed/<school>.local.csv` and fill in a real school |

@@ -1,7 +1,7 @@
 # PROGRESS — School Van Tracking App
 
-**Last updated:** 2026-10-20
-**Overall:** ~10% done (0 of 10 phases complete — P0 code skeleton done, accounts pending; P1 started: schema + migration written)
+**Last updated:** 2026-10-27
+**Overall:** ~22% done (0 of 10 phases complete). P0: code skeleton done, your accounts (Google Cloud, Firebase) still pending. P1: schema, school isolation, seed script, login API and trip/location APIs done and tested; only final checks on your Mac left.
 **Plan:** MVP first — one van, Android only. NFC only after tracking is stable (guide §13).
 
 ## Phases
@@ -9,7 +9,7 @@
 | Phase | Scope | Status |
 |---|---|---|
 | P0 Setup | Repo with `mobile/` and `server/`, Google Cloud (Maps SDK + Geocoding, budget alert + key restrictions), Firebase project | 🔄 In progress |
-| P1 Backend core | Schema + migrations (users, children, vans, trips, locations, nfc_tags, events, device_tokens), auth + roles + JWT, trip and location APIs | 🔄 In progress (schema + migration done; waiting for DB check on Donia's Mac) |
+| P1 Backend core | Schema + migrations (users, children, vans, trips, locations, nfc_tags, events, device_tokens), auth + roles + JWT, trip and location APIs | 🔄 In progress (schema, isolation, seed, login API done; trip/location APIs left) |
 | P2 Live tracking | Redis latest position, Socket.io room per van with server-side authorization, location history | ⏳ Not started |
 | P3 Mobile MVP (Android) | Login + role routing, driver Start/End Trip with background location (foreground service), parent live map | ⏳ Not started |
 | P4 Notifications + ETA | FCM, geofence "van nearby", cached reverse geocoding (area name), ETA, trip auto-timeout | ⏳ Not started |
@@ -20,13 +20,12 @@
 | P9 Admin panel (optional) | Web panel to manage children, parents, drivers, vans | ⏳ Not started |
 
 ## Now
-P1 - Initial schema (8 tables) is verified on real PostgreSQL: migration applied and 31/31 DB tests pass (2026-10-20), plus 46 offline tests. Next is the multi-school change (D-012) and the login-code table (D-003 amendment, D-016).
+P1 - Backend core is built: schema (12 tables), school isolation + RLS, seed script, login API (D-023), trip/location/parent APIs (D-024). 262 tests pass in the sandbox (2026-10-27); Donia runs `pnpm test:db` on her Mac (expect 142 passed). Donia: dry-run her real CSV when ready (do NOT load it yet; the trial date depends on when the app is ready).
 
 ## Next
-1. Migration 0001: `schools` (with `trial_ends_at`, `plan_status`, D-018), `school_features`, `login_codes`; `school_id` on users/vans/children with cross-school link protection; roles `school_admin` and `super_admin`; Row Level Security; isolation tests.
-2. Seed script (D-015): create a school, first super_admin, and load parents/children/drivers/vans from CSV; issue login codes.
-3. Auth: login code + phone -> verify hash -> own JWT (role + school_id), rate limits.
-4. Trip start/end and location APIs with validation and rate limiting.
+1. Close P1: Donia's `pnpm test:db`, then announce phase completion.
+2. P2 Live tracking: ask Donia to approve Socket.io and a Redis client; latest position in Redis, a room per van with server-side authorization, 30-day location cleanup job.
+3. P3 Mobile MVP: decide navigation library (React Navigation vs Expo Router), then login screen and role routing.
 
 ## Blocked / needs Donia
 
@@ -35,12 +34,12 @@ P1 - Initial schema (8 tables) is verified on real PostgreSQL: migration applied
 - [x] **Android package name** — `com.doniabatool.vantrack` (D-014).
 - [x] **Hosting** — Railway for server + DB; Vercel for the admin panel (D-013). Still to check before deploying: Railway's current price and nearest region.
 - [x] **Multiple schools** — one database + `schools` table + `school_id` (D-012).
-- [ ] **Location history retention period** — guide §11 suggests ~30 days. Needed before P2.
+- [x] **Location history retention period** — decided 2026-10-22: 30 days, adjustable per school (D-021).
 - [x] **Local dev database** — decided 2026-10-19: Docker (D-006).
 - [ ] **Mobile navigation** — guide says React Navigation; Expo SDK 58 recommends Expo Router (built on React Navigation). Needed before P3.
 
 ### Accounts / keys to set up for P0
-- [ ] **GitHub** — create an empty private repo (suggested name `school-van-track`, see README). Git is already initialized locally (branch `main`, no commits yet); nothing will be committed or pushed unless you ask.
+- [x] **GitHub** — private repo `school-van-track` created and pushed by Donia (2026-10-22). Nothing is committed or pushed by Claude unless Donia asks.
 - [ ] **Google Cloud** (account already exists — Donia, 2026-10-19; the steps below are still to do)
   - [ ] Create a project and attach a billing account (a card is required even within free usage — guide §4).
   - [ ] Enable **Maps SDK for Android** and **Geocoding API** (Maps SDK for iOS later in P8; Routes/Directions API not needed until P4).
@@ -71,3 +70,9 @@ P1 - Initial schema (8 tables) is verified on real PostgreSQL: migration applied
 | 2026-10-21 | D-017: one phone = one school for now; school-picker login saved as alternative. Checked Google Play fees/payout for Pakistan (answered in chat, nothing built). | Docs only | Multi-school migration, seed script, auth |
 | 2026-10-21 (later) | D-018 payment decision (trial + bank transfer; gateway later on admin web page). Reviewed YOUPI PG repo: not suitable (India UPI, experimental). | Docs only | Multi-school migration (grace period decided in D-019) |
 | 2026-10-21 (afternoon) | D-019: grace period option A (7 days, per school) and APK/code protection rules saved; guide section 11 updated. | Docs only | Multi-school migration: schools (trial_ends_at, plan_status, grace_days), school_features, login_codes, school_id, RLS, tests |
+| 2026-10-22 | Multi-school migration 0001 built (D-020): schools, school_features, login_codes, school_id, composite FKs, triggers, Row Level Security, roles school_admin/super_admin. | 64/64 DB tests pass on PostgreSQL 18.6 (sandbox engine, run twice); 37 schema tests; typecheck OK; full offline suite 58 pass. Not yet run on Donia's Mac | Donia runs `pnpm db:migrate` + `pnpm test:db`; then seed script + auth |
+| 2026-10-22 (later) | DB check passed on Donia's Mac (64/64). D-021: location history kept 30 days, adjustable per school; guide section 11 updated. | 64/64 DB tests pass on Mac | Seed script, then auth |
+| 2026-10-22 (evening) | Seed script built (D-022): CSV -> school, super admin, drivers, vans, parents, children, hashed login codes + WhatsApp links. `.env` got LOGIN_CODE_PEPPER (generated, not shown) and super admin phone/name. | 74/74 DB tests (sandbox, run twice), 90 offline tests, typecheck OK, CLI run end to end. Not yet run on Donia's Mac | Donia: `pnpm test:db`, then real CSV dry run; then login API |
+| 2026-10-22 (night) | 74/74 DB tests pass on Donia's Mac. Added rule to CLAUDE.md: announce phase completion in chat with a ready-to-paste next-session message. | 74/74 on Mac | Login API, trip/location APIs |
+| 2026-10-26 | Login API built (D-023): `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /me`; `jose` JWT + hashed refresh tokens in new table `auth_sessions` (migration 0002); wrong-code lockout (10), per-phone and per-IP rate limits, helmet; trial/grace/blocked check at login and on every request; `withSchool` helper for per-request school scoping. `.env` got `JWT_SECRET` (generated, not shown). Bug found by tests and fixed: the auth decorator was hidden by Fastify encapsulation, so `/me` would have run without a login check. | 229 tests pass in the sandbox (109 DB tests incl. 35 new login tests, 120 offline), typecheck OK. Not yet run on Donia's Mac | Donia: `pnpm install`, `pnpm db:migrate`, `pnpm test:db`; then trip/location APIs |
+| 2026-10-27 | Trip, location and parent-view APIs built (D-024): `/trips/start`, `/trips/end`, `/trips/active`, `/locations` (batch of 1-50, duplicates skipped, bad clocks ignored), `/children`, `/children/:id/location` (only during an active trip, only own child). All through `withSchool`; per-session rate limits. | 262 tests pass in the sandbox (142 DB tests incl. 33 new, 120 offline), typecheck OK. Not yet run on Donia's Mac | Donia: `pnpm test:db`; then P1 close-out and P2 |

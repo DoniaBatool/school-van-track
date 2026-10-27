@@ -207,12 +207,13 @@ Qeematein andaza hain aur badalti rehti hain.
 - Sirf us bachay ke parents hi us van ki location dekh sakein (server par authorization check, sirf app par nahi).
 - Sirf **trip chalte waqt** location dikhayein, trip ke baad nahi.
 - HTTPS / WSS har jagah, passwords hashed (bcrypt/argon2).
-- Location history kuch dinon (jaise 30 din) baad delete karein.
+- Location history 30 din baad automatically delete hogi (D-021). Ye har school ke liye alag set ho sakta hai (`schools.retention_days`, 1-365 din); kisi school ko kam ya zyada chahiye to sirf us school ka number badalte hain. Schools ko ye bata sakte hain: "trip ke dauran location dikhti hai, trip ke baad 30 din tak record rehta hai, phir khud delete ho jata hai."
 - Privacy policy mein saaf likhein ke kya data lete hain aur kyun.
 - Driver ki apni privacy: location sirf trip ke dauran track ho.
 - Server ke secrets (.env) kabhi app mein na rakhein; Maps API key restrict karein.
 - Rate limiting aur input validation lagayein.
 - APK/code ki hifazat (D-019): asli logic server par, app mein koi secret nahi, sirf release build, APK sirf invite se (Firebase App Distribution), admin ke code ke bina app kaam na kare, Maps key package + SHA-1 se restrict, school ke saath contract/NDA, GitHub repo private. Code copy hona bilkul rokna mumkin nahi, sirf mushkil aur be-faida banate hain.
+- Login code 7 din valid, sirf ek baar chalta hai (D-022). Expire ho jaye to parent school admin se kahta hai aur admin naya code banata hai (purana khud revoke ho jata hai). School validity badhana ya ghatana chahe (1 se 30 din) to Donia badal deti hain.
 - Trial khatam hone par (D-018, D-019): sirf school admin ko message, parents ko nahi; grace period (7 din, per school) ke baad server tracking band kar deta hai.
 
 ## 12. Common masle aur hal
@@ -247,3 +248,9 @@ Main in mein se kisi bhi hissay ka **asli code** likh kar de sakta hoon: backend
 | 2026-10-20 | §2 Auth row, §6 Phase 1 step 3, §6 Phase 2 step 3 and §10 Firebase row updated: MVP login is phone number + admin-issued one-time code (no SMS); Firebase only for FCM; Firebase phone OTP planned as a later update (DECISIONS.md D-003 amendment, D-011). |
 | 2026-10-20 | §2 Hosting row updated (D-013). Multi-school design (D-012): one database, `school_id` on every school-owned table, Row Level Security, per-school feature flags; roles parent/driver/school_admin/super_admin. Package name com.doniabatool.vantrack (D-014). |
 | 2026-10-21 | §11 updated with APK/code protection rules and trial/grace-period behaviour (D-018, D-019). |
+| 2026-10-22 | Database now has 11 tables (added schools, school_features, login_codes) with school isolation and Row Level Security (D-020). Guide section 3 table list is superseded by `server/src/db/schema.ts`. |
+| 2026-10-22 | §11: location history retention fixed at 30 days, adjustable per school (D-021). |
+| 2026-10-22 | Pilot data is loaded with `pnpm seed` from a CSV (D-015, D-022); login codes are 8 characters, hashed with HMAC-SHA256 + server pepper, valid 7 days. |
+| 2026-10-22 | §11: login code validity (7 days) and the reissue process added for school demos (D-022). |
+| 2026-10-26 | Login API built (D-023): phone + one-time code -> 15-minute access JWT + long-lived refresh token (hashed in `auth_sessions`), wrong-code lockout, rate limits, trial/grace check at login and on every request. Database now has 12 tables. |
+| 2026-10-27 | Trip, location and parent-view APIs built (D-024). Parents see a van's position only during an active trip and only for their own child; location uploads are batches of up to 50 points. |

@@ -8,6 +8,20 @@
       "when": 1792427807581,
       "tag": "0000_initial_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792647387857,
+      "tag": "0001_multi_school",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793030557036,
+      "tag": "0002_auth_sessions",
+      "breakpoints": true
     }
   ]
 }

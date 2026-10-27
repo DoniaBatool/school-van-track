@@ -190,11 +190,66 @@ Source of truth for the overall plan: [SYSTEM_BUILD_GUIDE.md](SYSTEM_BUILD_GUIDE
   8. Optional after P7, only with Donia's approval: Google Play Integrity check so the server can verify requests come from the genuine app.
 - **Reason:** protects children's data and Donia's work without paid obfuscation tools.
 
+### D-020 — Multi-school database design as built (migration 0001)
+- **Date:** 2026-10-22
+- **Status:** Built and tested; 64/64 database tests pass on Donia's Mac (2026-10-22)
+- **New tables:** `schools` (slug, `plan_status` trial/active/suspended, `trial_ends_at`, `grace_days` default 7, `retention_days` default 30), `school_features` (flags nfc / eta_notifications / both_parents per school), `login_codes` (hash only, one active code per user, used/revoked/expired kept as history, failed-attempt counter).
+- **Roles:** `parent`, `driver`, `school_admin`, `super_admin` (old `admin` replaced). `users.school_id` is NULL only for `super_admin` (database check).
+- **Isolation, three layers:** (1) `school_id` on users, vans, children, login_codes; trips/locations/events/nfc_tags/device_tokens inherit through their parent row. (2) Links cannot cross schools: composite foreign keys for child-parent, child-van, van-driver and login code-user; triggers for trip (van + driver) and event (trip + child + recorder). (3) Row Level Security on all 11 tables for the database role `van_track_app`.
+- **How RLS is used:** the API must connect as `van_track_app` (a login role with a password is created at deploy time and made a member of it, or `SET ROLE`) and call `set_config('app.school_id', <id from the JWT>, true)` inside every transaction. No setting = no rows; a malformed id = error. The table owner/superuser (migrations, seed script, super admin tools) bypasses RLS on purpose. The login phone lookup happens before the school is known, so it needs a privileged connection or a SECURITY DEFINER function; decide in the auth step. Schools and feature flags are read-only for `van_track_app`.
+- **Details:** `users.phone` stays globally unique (D-017). Plate numbers are unique per school. The migration refuses to run if users/vans/children already contain rows (no school to assign); fine before the pilot.
+- **Retention:** per-school `retention_days` (default 30, range 1-365); 30 days confirmed in D-021.
+- **Known follow-up:** RLS on trips/locations/events uses sub-selects through the parent table; measure the cost of the high-volume `locations` table in P2 and add `school_id` to it if needed. Parents seeing only their own child's van is still an API rule (guide section 11), not a database rule.
+
+### D-021 — Location history is kept for 30 days (per-school setting)
+- **Date:** 2026-10-22
+- **Status:** Decided (by Donia)
+- **Decision:** Location history is automatically deleted 30 days after it was received. This is the default for every school (`schools.retention_days = 30`). If a school asks for a longer or shorter period, Donia changes that school's `retention_days` (allowed range 1-365 days); other schools are not affected. A cleanup job deletes older rows using `locations.received_at` (built in P2).
+- **What to tell schools:** parents see the van's location only while a trip is running; after a trip the history is kept for 30 days and then deleted automatically. A different period can be agreed per school on request.
+- **Reason:** guide section 11 suggestion (about 30 days); data minimisation for children's data; keeps the database small.
+- **Closes open decision:** "Location history retention period".
+
+### D-022 — Login code format, hashing and the seed script
+- **Date:** 2026-10-22
+- **Status:** Decided (proposed by Claude, to be confirmed by Donia when she reviews)
+- **Code format:** 8 characters from 32 symbols (no I, O, 0, 1), shown as `XXXX-XXXX` (about 1.1e12 possibilities). Valid 7 days by default (`--code-days`, 1-30), single use.
+- **What to tell schools about code validity:** a login code works for 7 days and only once. After that it expires on its own. If a parent did not log in in time, the parent asks the school admin, who issues a new code (the old one is revoked automatically); the same applies if a parent changes phone. A school that wants a shorter or longer validity (allowed 1 to 30 days) tells Donia, who changes it (today with `--code-days`; later as a per-school setting). Expired or used codes cannot be reused.
+- **Hashing:** HMAC-SHA256 with a server secret `LOGIN_CODE_PEPPER` (at least 32 characters, in `.env`, never in the database) over `userId:code`. A leaked database alone cannot be used to guess codes, and a code only works for the user it was issued to. No new library (Node `crypto`). The pepper must be backed up and shared with the API (Railway variable); if it changes, all issued codes stop working.
+- **Seed script (D-015):** `pnpm seed` loads one school from a CSV (one row per child: parent, child, van, driver). It creates the school (feature flags all off), the super admin (Donia, no school, no login code), drivers, vans, parents, children, and a login code for each parent/driver. Safe to re-run (existing rows are kept, valid codes are not replaced; `--reissue` revokes and replaces). Runs in one transaction. It connects as the database owner (bypasses Row Level Security) because it is a super-admin tool. `--dry-run` only checks the file. `--trial-ends` is required when a school is created, so the free trial cannot start by accident.
+- **Where plain codes live:** only in `server/seed-output/login-codes-<school>-<time>.csv` (file mode 600, git-ignored), with a ready WhatsApp link per person. The database keeps only hashes. Delete the file after sending. Real CSV files must be named `*.local.csv` (git-ignored) because they hold parents' phone numbers.
+- **Phone rule:** Pakistani mobile numbers only (`03XXXXXXXXX` is converted to `+923XXXXXXXXX`), because codes go over WhatsApp.
+- **Still to build:** login API that verifies the code (attempt limits, expiry, single use), see P1 auth step.
+
+### D-023 — Login API: tokens, sessions, limits
+- **Date:** 2026-10-26
+- **Status:** Decided (proposed by Claude, to be confirmed by Donia when she reviews)
+- **Library:** `jose` (JWT, no dependencies) plus the already approved `@fastify/helmet` and `@fastify/rate-limit` (D-004). No other new library.
+- **Endpoints:** `POST /auth/login` (phone + code), `POST /auth/refresh`, `POST /auth/logout`, `GET /me`. Every other route will use `app.authenticate` as a preHandler.
+- **Tokens:** access token = signed JWT (HS256, `JWT_SECRET`), 15 minutes, claims only `sub` (user id), `role`, `sid` (session id). The school is NOT in the token: it is read from the database on every request, so the school id can never be forged or go stale. Refresh token = random 256-bit string; only its SHA-256 hash is stored (table `auth_sessions`, migration 0002).
+- **Checked on every request:** the session is not revoked or expired, the user is active, and the school allows access. Logout, deactivating a user, or an expired plan therefore take effect immediately, not after 15 minutes.
+- **No refresh-token rotation (on purpose):** the refresh token stays the same and its 60-day life is renewed each time the app uses it. Rotation would log a parent out (and they would need a new code from the school) whenever the response to a refresh is lost on weak mobile internet. Trade-off: a stolen refresh token works until it is revoked. Mitigations: stored only in the phone's secure storage (mobile step), revoked on logout/deactivation, 60 days of no use ends the session.
+- **Wrong codes:** every credential problem returns the same 401 "Invalid phone number or code." (no hint whether the number is registered). After 10 wrong guesses the code is revoked and the school admin must issue a new one. Also an in-memory limit of 15 attempts per phone number per 15 minutes (counts unknown numbers too) and 20 login requests per minute per IP (300 per minute per IP for all routes). Limits are in memory, fine for one server instance; move to Redis (P2) if we ever run several. Known trade-off: someone who knows a parent's number could burn the code with 10 wrong guesses; the fix is a new code from the school. Mobile carriers share IP addresses between many users, so the IP limits are deliberately loose.
+- **Trial/grace (D-018, D-019):** checked after the code is verified but BEFORE it is used up. After trial + grace the parent/driver gets 403 "Tracking is currently unavailable. Please contact your school." (no payment words) and the code still works once the school is active again. A school admin can still sign in and sees `schoolAccess` (state, dates); only the admin ever sees plan details. A deactivated school blocks everyone.
+- **Database roles:** login and sessions use the privileged (owner) connection, because the phone lookup happens before we know the school. Work for a logged-in user must run through `withSchool(db, ctx.schoolId, fn)` (`src/db/scoped.ts`), which switches to role `van_track_app` and sets `app.school_id` for that transaction, so Row Level Security (D-020) applies. `auth_sessions` has no grant for that role. The school id comes only from the verified session, never from the request.
+- **Settings:** `.env` gets `JWT_SECRET` (at least 32 characters, different from the pepper), `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `TRUST_PROXY` (true on Railway). Must also be set as Railway variables later. The server refuses to start without `DATABASE_URL`, `JWT_SECRET`, `LOGIN_CODE_PEPPER`.
+- **Not built yet:** a login for the super admin / school admin web panel (they have no code today; the school admin test user is created by hand), "log out everywhere", and code reissue from inside the app (P9 admin panel).
+- **Note:** after logout a user needs a NEW code to sign in again (codes are single use, D-016). The mobile app should ask for confirmation before logging out.
+
+### D-024 — Trip, location and parent-view APIs
+- **Date:** 2026-10-27
+- **Status:** Decided (proposed by Claude, to be confirmed by Donia when she reviews)
+- **Driver endpoints:** `POST /trips/start` (starts a trip on the driver's own active van; 201, or 200 with the same trip if one is already running, so a retry after a lost response is safe; 409 if no van is assigned), `POST /trips/end` (404 if no active trip), `GET /trips/active`, `POST /locations`.
+- **Locations:** a batch `{ points: [...] }` of 1-50 points (the same call serves live updates and the later offline queue). Each point: lat/lng/recordedAt required, accuracy, speed, heading optional, all range-checked. Re-sent points are skipped, not errors. Points more than 2 minutes in the future, or more than 1 minute older than the trip start, are ignored (wrong phone clocks); the answer says how many were stored and ignored. Needs an active trip (409 otherwise). The trip always comes from the logged-in driver, never from the request.
+- **Parent endpoints:** `GET /children` (own children, their van name, whether a trip is active) and `GET /children/:childId/location` (latest point). The position is returned ONLY while the van has an active trip; after the trip ends it is hidden (history stays for 30 days, D-021). A child that is not yours, does not exist, or belongs to another school all give the same 404. Responses never include driver name or phone.
+- **Roles:** driver routes need role `driver`, parent routes `parent`; checked on the server from the database, not from the token.
+- **Isolation:** every query runs through `withSchool` (D-023), so Row Level Security applies on top of the code checks.
+- **Limits:** per logged-in session (not per IP, because phones on one mobile network share an IP): locations 60 per minute, trip start/end 30 per minute.
+- **Not built yet (on purpose):** live push to parents (Socket.io, P2, needs library approval), Redis latest position (P2), trip auto-timeout (P4), the 30-day cleanup job (P2), board/alight events (P5). Until P2 the parent app can poll `/children/:id/location`.
+
 ---
 
 ## Still open
 
 | Topic | Options so far | Needed by |
 |---|---|---|
-| Location history retention period | Guide §11 suggests about 30 days. | P2 — before location history is stored |
 | Mobile navigation library | Guide §6 Phase 3 says React Navigation; Expo SDK 58's template guidance (`mobile/AGENTS.md`) recommends Expo Router, which is built on React Navigation. | P3 — before the first screens |
