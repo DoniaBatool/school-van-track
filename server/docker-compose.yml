@@ -1,4 +1,4 @@
-# Local development database. Not for production.
+# Local development database and Redis. Not for production.
 # Usage (from this folder):  docker compose up -d
 # Reads POSTGRES_* values from server/.env (copy .env.example first).
 name: van-track
@@ -21,6 +21,21 @@ services:
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: van-track-redis
+    restart: unless-stopped
+    # Latest van position only (it can be lost without harm), so no disk persistence.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      # Bound to this computer only.
+      - "127.0.0.1:${REDIS_PORT:-54331}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10

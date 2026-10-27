@@ -18,6 +18,8 @@ export interface Env {
   /** true behind a hosting proxy (Railway), so the real client IP is used for rate limits. */
   TRUST_PROXY: boolean;
   DATABASE_URL?: string;
+  /** Redis for the latest van position. Optional in development (memory is used), required in production. */
+  REDIS_URL?: string;
   JWT_SECRET?: string;
   LOGIN_CODE_PEPPER?: string;
   ACCESS_TOKEN_MINUTES: number;
@@ -101,6 +103,7 @@ export function loadEnv(source: Source = process.env): Env {
     LOG_LEVEL: oneOf(read(source, 'LOG_LEVEL'), LOG_LEVELS, 'info', 'LOG_LEVEL', issues),
     TRUST_PROXY: bool(read(source, 'TRUST_PROXY'), 'TRUST_PROXY', issues),
     DATABASE_URL: read(source, 'DATABASE_URL'),
+    REDIS_URL: read(source, 'REDIS_URL'),
     JWT_SECRET: secret(read(source, 'JWT_SECRET'), 'JWT_SECRET', issues),
     LOGIN_CODE_PEPPER: secret(read(source, 'LOGIN_CODE_PEPPER'), 'LOGIN_CODE_PEPPER', issues),
     ACCESS_TOKEN_MINUTES: intInRange(read(source, 'ACCESS_TOKEN_MINUTES'), 15, 1, 1440, 'ACCESS_TOKEN_MINUTES', issues),
@@ -113,6 +116,7 @@ export function loadEnv(source: Source = process.env): Env {
 /** Used by server.ts: the API refuses to start without its database URL and secrets. */
 export function requireServerEnv(env: Env): ServerEnv {
   const missing = (['DATABASE_URL', 'JWT_SECRET', 'LOGIN_CODE_PEPPER'] as const).filter((k) => !env[k]);
+  if (env.NODE_ENV === 'production' && !env.REDIS_URL) missing.push('REDIS_URL' as never);
   if (missing.length > 0) throw new EnvError(missing.map((k) => `${k} is required to run the server`));
   return env as ServerEnv;
 }

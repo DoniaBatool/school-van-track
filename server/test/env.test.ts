@@ -94,3 +94,13 @@ describe('loadEnv: auth settings', () => {
     expect(env.DATABASE_URL).toBe('postgres://x');
   });
 });
+
+describe('requireServerEnv: Redis', () => {
+  const secret = 'x'.repeat(32);
+  const base = { JWT_SECRET: secret, LOGIN_CODE_PEPPER: secret, DATABASE_URL: 'postgres://x' };
+  it('REDIS_URL is optional in development and required in production', () => {
+    expect(() => requireServerEnv(loadEnv(base))).not.toThrow();
+    expect(() => requireServerEnv(loadEnv({ ...base, NODE_ENV: 'production' }))).toThrow(/REDIS_URL/);
+    expect(requireServerEnv(loadEnv({ ...base, NODE_ENV: 'production', REDIS_URL: 'redis://x' })).REDIS_URL).toBe('redis://x');
+  });
+});

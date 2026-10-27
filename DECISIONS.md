@@ -246,6 +246,17 @@ Source of truth for the overall plan: [SYSTEM_BUILD_GUIDE.md](SYSTEM_BUILD_GUIDE
 - **Limits:** per logged-in session (not per IP, because phones on one mobile network share an IP): locations 60 per minute, trip start/end 30 per minute.
 - **Not built yet (on purpose):** live push to parents (Socket.io, P2, needs library approval), Redis latest position (P2), trip auto-timeout (P4), the 30-day cleanup job (P2), board/alight events (P5). Until P2 the parent app can poll `/children/:id/location`.
 
+### D-025 — Live tracking: Socket.io, Redis latest position, cleanup job
+- **Date:** 2026-10-27
+- **Status:** Libraries approved by Donia on 2026-10-27; design proposed by Claude, to be confirmed when she reviews
+- **Libraries (approved):** `socket.io` (server) and `redis` (the official Redis client). Also `socket.io-client` as a **dev-only** dependency, used only by the tests to act as a phone (it is part of the same Socket.io project; Donia may say if she objects). Redis for local development runs in Docker (`redis:7-alpine`, port 54331, localhost only, no saved data).
+- **Redis holds only the latest position per van** (`vt:van:<id>:pos`, lost without harm). It expires by itself 15 minutes after the last update, so a van whose phone died does not look alive forever. Older points never overwrite newer ones (atomic Lua script, by device time). It is cleared when a trip starts or ends. The database keeps the full history and stays the truth: if Redis or the live layer fails, uploads still succeed. Without `REDIS_URL` memory is used (development only); in production `REDIS_URL` is required.
+- **Socket.io rules (server-side, guide section 11):** only parents connect (drivers upload over REST); the access token is checked at connect (a plan-expired school gets the same plain "unavailable"). The app never names a room: it sends `follow { childId }`; the server checks the child is that parent's own, finds the van and joins the room `school:<school>:van:<van>` itself. Another parent's child, another school's child and an unknown id all answer `not_found`.
+- **Events to the app:** `trip:started { vanId }`, `position { vanId, tripId, lat, lng, accuracyM, speedMps, headingDeg, recordedAt }` (only the newest point of each upload; never driver details), `trip:ended { vanId }`. On `follow` the answer already contains the newest position if a trip is active, so a parent who opens the app mid-trip sees the van at once. `unfollow { childId }` stops it. Up to 10 followed children and 30 messages per minute per socket.
+- **Re-checks while connected:** every 60 seconds the server re-validates the login session (logout, deactivated user, plan over -> disconnect) and each followed child (moved to another van or deactivated -> leaves that van's room). So access is cut within a minute, not only at the next login.
+- **Cleanup job (D-021):** every hour (first run one minute after start) the server deletes location points older than each school's own `retention_days` (default 30), in batches, and removes login sessions that expired or were revoked more than 30 days ago. Runs inside the API process, which is fine for one server instance.
+- **Known limits:** one server instance only (the per-socket state and the in-memory login limiter are not shared); to run several instances later we need the Socket.io Redis adapter and a Redis-based limiter. Parents who lose the socket should fall back to polling `GET /children/:id/location`.
+
 ---
 
 ## Still open

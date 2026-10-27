@@ -254,3 +254,4 @@ Main in mein se kisi bhi hissay ka **asli code** likh kar de sakta hoon: backend
 | 2026-10-22 | §11: login code validity (7 days) and the reissue process added for school demos (D-022). |
 | 2026-10-26 | Login API built (D-023): phone + one-time code -> 15-minute access JWT + long-lived refresh token (hashed in `auth_sessions`), wrong-code lockout, rate limits, trial/grace check at login and on every request. Database now has 12 tables. |
 | 2026-10-27 | Trip, location and parent-view APIs built (D-024). Parents see a van's position only during an active trip and only for their own child; location uploads are batches of up to 50 points. |
+| 2026-10-27 | P2 live tracking built (D-025): Redis keeps only the latest van position, Socket.io rooms per van are joined by the server after checking the child belongs to the parent, access is re-checked every minute, old locations are deleted hourly per school retention (30 days default). |

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
+import { noTripEvents, type TripEvents } from '../trips/events.js';
 import type { TripService, PointInput } from '../trips/service.js';
 import { requireRole, sendError } from './util.js';
 
@@ -43,7 +44,7 @@ const perSession = (request: { headers: { authorization?: string }; ip: string }
 
 export const MAX_POINTS_PER_REQUEST = 50;
 
-export const tripRoutes = (trips: TripService): FastifyPluginAsync =>
+export const tripRoutes = (trips: TripService, events: TripEvents = noTripEvents): FastifyPluginAsync =>
   async (app) => {
     if (typeof app.authenticate !== 'function') throw new Error('authPlugin must be registered before tripRoutes');
     const driverOnly = [app.authenticate, requireRole('driver')];
@@ -56,6 +57,7 @@ export const tripRoutes = (trips: TripService): FastifyPluginAsync =>
         const auth = request.auth!;
         const r = await trips.startTrip(auth.schoolId!, auth.userId);
         if (r.kind === 'no_van') return sendError(reply, 409, 'No van is assigned to you. Please contact your school.');
+        if (r.kind === 'started') await events.tripStarted(auth.schoolId!, r.trip.vanId, r.trip.id);
         return reply.status(r.kind === 'started' ? 201 : 200).send(r.trip);
       },
     );
@@ -67,6 +69,7 @@ export const tripRoutes = (trips: TripService): FastifyPluginAsync =>
         const auth = request.auth!;
         const r = await trips.endTrip(auth.schoolId!, auth.userId);
         if (r.kind === 'no_active_trip') return sendError(reply, 404, 'You have no active trip.');
+        await events.tripEnded(auth.schoolId!, r.trip.vanId, r.trip.id);
         return r.trip;
       },
     );
@@ -127,6 +130,7 @@ export const tripRoutes = (trips: TripService): FastifyPluginAsync =>
         const auth = request.auth!;
         const r = await trips.storePoints(auth.schoolId!, auth.userId, request.body.points);
         if (r.kind === 'no_active_trip') return sendError(reply, 409, 'Start a trip before sending locations.');
+        if (r.latest) await events.position(auth.schoolId!, r.vanId, { ...r.latest, tripId: r.tripId });
         return { stored: r.stored, ignored: r.ignored };
       },
     );

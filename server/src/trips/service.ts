@@ -51,7 +51,9 @@ function isUniqueViolation(err: unknown): boolean {
 
 export type StartResult = { kind: 'started' | 'already_active'; trip: TripView } | { kind: 'no_van' };
 export type EndResult = { kind: 'ended'; trip: TripView } | { kind: 'no_active_trip' };
-export type StoreResult = { kind: 'stored'; stored: number; ignored: number } | { kind: 'no_active_trip' };
+export type StoreResult =
+  | { kind: 'stored'; stored: number; ignored: number; vanId: string; tripId: string; latest: PositionView | null }
+  | { kind: 'no_active_trip' };
 export type ChildLocation =
   | { kind: 'not_found' }
   | { kind: 'ok'; child: { id: string; name: string }; van: { id: string; name: string } | null; tripActive: boolean; position: PositionView | null };
@@ -133,7 +135,11 @@ export class TripService {
           .returning({ id: locations.id });
         stored = inserted.length;
       }
-      return { kind: 'stored', stored, ignored: points.length - stored };
+      const newest = rows.reduce<(typeof rows)[number] | null>((a, r) => (!a || r.recordedAt > a.recordedAt ? r : a), null);
+      const latestPos = newest
+        ? { lat: newest.lat, lng: newest.lng, accuracyM: newest.accuracyM, speedMps: newest.speedMps, headingDeg: newest.headingDeg, recordedAt: newest.recordedAt.toISOString() }
+        : null;
+      return { kind: 'stored', stored, ignored: points.length - stored, vanId: trip.vanId, tripId: trip.id, latest: latestPos };
     });
   }
 

@@ -206,6 +206,19 @@ export class AuthService {
     };
   }
 
+  /** For long-lived connections (sockets): is this login session still allowed? Same checks as authenticate, without a token. */
+  async revalidate(sessionId: string, userId: string): Promise<Result<{ ctx: AuthContext }>> {
+    const now = this.now();
+    const row = await this.loadSession(eq(authSessions.id, sessionId), now);
+    if (!row || row.user.id !== userId) return INVALID;
+    const access = this.accessFor(row, now);
+    if (access && !roleMayUseApp(row.user.role, access)) return BLOCKED;
+    return {
+      ok: true,
+      ctx: { userId: row.user.id, role: row.user.role, schoolId: row.user.schoolId, sessionId: row.sessionId, access },
+    };
+  }
+
   /** For /me */
   async profile(userId: string): Promise<{ user: User; school: School | null } | null> {
     const [r] = await this.db

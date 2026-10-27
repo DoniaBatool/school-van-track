@@ -8,8 +8,16 @@ import type { Env } from './config/env.js';
 import type { Db } from './db/client.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
+import { RealtimeHub } from './realtime/hub.js';
+import { MemoryPositionStore, type PositionStore } from './realtime/positions.js';
 import { tripRoutes } from './routes/trips.js';
 import { TripService } from './trips/service.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    realtime: RealtimeHub;
+  }
+}
 
 export interface BuildAppOptions {
   env: Env;
@@ -17,6 +25,10 @@ export interface BuildAppOptions {
   db?: Db;
   /** Test hook: the clock used for token and trial checks. */
   now?: () => Date;
+  /** Latest van position (Redis in production). Defaults to memory. */
+  positions?: PositionStore;
+  /** Test hook: how often live sockets are re-checked (ms). */
+  revalidateMs?: number;
 }
 
 /** Default per-IP limit for every route; login and refresh have stricter limits of their own. */
@@ -28,7 +40,7 @@ export const BODY_LIMIT_BYTES = 64 * 1024;
 /**
  * Creates the Fastify app without starting it, so tests can use app.inject().
  */
-export function buildApp({ env, db, now }: BuildAppOptions): FastifyInstance {
+export function buildApp({ env, db, now, positions, revalidateMs }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: env.LOG_LEVEL === 'silent' ? false : { level: env.LOG_LEVEL },
     bodyLimit: BODY_LIMIT_BYTES,
@@ -69,7 +81,20 @@ export function buildApp({ env, db, now }: BuildAppOptions): FastifyInstance {
     });
     app.register(authPlugin(service));
     app.register(authRoutes(service));
-    app.register(tripRoutes(new TripService(db, now)));
+    const trips = new TripService(db, now);
+    const hub = new RealtimeHub({
+      auth: service,
+      trips,
+      positions: positions ?? new MemoryPositionStore(),
+      log: app.log,
+      revalidateMs,
+    });
+    hub.attach(app.server);
+    app.addHook('onClose', async () => {
+      await hub.close();
+    });
+    app.decorate('realtime', hub);
+    app.register(tripRoutes(trips, hub));
   }
 
   return app;

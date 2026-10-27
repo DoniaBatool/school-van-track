@@ -1,7 +1,7 @@
 # PROGRESS — School Van Tracking App
 
-**Last updated:** 2026-10-27
-**Overall:** ~22% done (0 of 10 phases complete). P0: code skeleton done, your accounts (Google Cloud, Firebase) still pending. P1: schema, school isolation, seed script, login API and trip/location APIs done and tested; only final checks on your Mac left.
+**Last updated:** 2026-10-27 (P2)
+**Overall:** ~30% done (1 of 10 phases complete: P1). P0: code skeleton done, your accounts (Google Cloud, Firebase) still pending. P2 live tracking is built and passing in the sandbox; the check on your Mac is next.
 **Plan:** MVP first — one van, Android only. NFC only after tracking is stable (guide §13).
 
 ## Phases
@@ -9,8 +9,8 @@
 | Phase | Scope | Status |
 |---|---|---|
 | P0 Setup | Repo with `mobile/` and `server/`, Google Cloud (Maps SDK + Geocoding, budget alert + key restrictions), Firebase project | 🔄 In progress |
-| P1 Backend core | Schema + migrations (users, children, vans, trips, locations, nfc_tags, events, device_tokens), auth + roles + JWT, trip and location APIs | 🔄 In progress (schema, isolation, seed, login API done; trip/location APIs left) |
-| P2 Live tracking | Redis latest position, Socket.io room per van with server-side authorization, location history | ⏳ Not started |
+| P1 Backend core | Schema + migrations (users, children, vans, trips, locations, nfc_tags, events, device_tokens), auth + roles + JWT, trip and location APIs | ✅ Done (2026-10-27; 142 DB tests passed on Donia's Mac) |
+| P2 Live tracking | Redis latest position, Socket.io room per van with server-side authorization, location history | 🔄 In progress (built and tested in the sandbox; waiting for the check on Donia's Mac) |
 | P3 Mobile MVP (Android) | Login + role routing, driver Start/End Trip with background location (foreground service), parent live map | ⏳ Not started |
 | P4 Notifications + ETA | FCM, geofence "van nearby", cached reverse geocoding (area name), ETA, trip auto-timeout | ⏳ Not started |
 | P5 NFC | Tag registration, board/alight logic, duplicate-tap handling, manual board/alight fallback | ⏳ Not started |
@@ -20,12 +20,12 @@
 | P9 Admin panel (optional) | Web panel to manage children, parents, drivers, vans | ⏳ Not started |
 
 ## Now
-P1 - Backend core is built: schema (12 tables), school isolation + RLS, seed script, login API (D-023), trip/location/parent APIs (D-024). 262 tests pass in the sandbox (2026-10-27); Donia runs `pnpm test:db` on her Mac (expect 142 passed). Donia: dry-run her real CSV when ready (do NOT load it yet; the trial date depends on when the app is ready).
+P2 - Live tracking is built: Redis latest position, Socket.io (parents follow their own child's van, server-side authorization, re-checked every minute), hourly cleanup of old locations (per-school retention) and dead sessions. 314 tests pass in the sandbox including real Redis (2026-10-27). Donia: start Redis (`docker compose up -d`), `pnpm install`, `pnpm test:db` (expect 194 passed).
 
 ## Next
-1. Close P1: Donia's `pnpm test:db`, then announce phase completion.
-2. P2 Live tracking: ask Donia to approve Socket.io and a Redis client; latest position in Redis, a room per van with server-side authorization, 30-day location cleanup job.
-3. P3 Mobile MVP: decide navigation library (React Navigation vs Expo Router), then login screen and role routing.
+1. Close P2 after Donia's check; announce completion.
+2. P3 Mobile MVP (Android): decide navigation library (React Navigation vs Expo Router), then login screen + role routing, driver Start/End Trip with background location, parent live map. Needs Google Cloud Maps key (Donia).
+3. P4 Notifications + ETA (needs the Firebase project).
 
 ## Blocked / needs Donia
 
@@ -76,3 +76,4 @@ P1 - Backend core is built: schema (12 tables), school isolation + RLS, seed scr
 | 2026-10-22 (night) | 74/74 DB tests pass on Donia's Mac. Added rule to CLAUDE.md: announce phase completion in chat with a ready-to-paste next-session message. | 74/74 on Mac | Login API, trip/location APIs |
 | 2026-10-26 | Login API built (D-023): `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /me`; `jose` JWT + hashed refresh tokens in new table `auth_sessions` (migration 0002); wrong-code lockout (10), per-phone and per-IP rate limits, helmet; trial/grace/blocked check at login and on every request; `withSchool` helper for per-request school scoping. `.env` got `JWT_SECRET` (generated, not shown). Bug found by tests and fixed: the auth decorator was hidden by Fastify encapsulation, so `/me` would have run without a login check. | 229 tests pass in the sandbox (109 DB tests incl. 35 new login tests, 120 offline), typecheck OK. Not yet run on Donia's Mac | Donia: `pnpm install`, `pnpm db:migrate`, `pnpm test:db`; then trip/location APIs |
 | 2026-10-27 | Trip, location and parent-view APIs built (D-024): `/trips/start`, `/trips/end`, `/trips/active`, `/locations` (batch of 1-50, duplicates skipped, bad clocks ignored), `/children`, `/children/:id/location` (only during an active trip, only own child). All through `withSchool`; per-session rate limits. | 262 tests pass in the sandbox (142 DB tests incl. 33 new, 120 offline), typecheck OK. Not yet run on Donia's Mac | Donia: `pnpm test:db`; then P1 close-out and P2 |
+| 2026-10-27 (P2) | P1 closed (142 DB tests passed on the Mac; committed and pushed). P2 built (D-025): `RedisPositionStore` + memory fallback, Socket.io hub (`follow`/`unfollow`, `trip:started`, `position`, `trip:ended`), session and child re-check every minute, hourly retention job (`purgeOldLocations`, `purgeDeadSessions`), Redis in docker-compose (port 54331). Test lesson: a first version of the "nothing arrived" tests could not fail (events arrived before the check started); rewritten to record events from connect time and proven with a deliberate bug. | 314 tests pass in the sandbox (194 DB/Redis-backed, 120 offline), typecheck OK. Not yet run on Donia's Mac | Donia: `docker compose up -d`, `pnpm install`, `pnpm test:db`; then P2 close-out and P3 |

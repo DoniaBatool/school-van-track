@@ -86,6 +86,7 @@ pnpm build && pnpm start  # production build
 | `LOGIN_CODE_PEPPER` | none | **Required to run the server.** Same value the seed script used |
 | `ACCESS_TOKEN_MINUTES` | `15` | 1-1440 |
 | `REFRESH_TOKEN_DAYS` | `60` | 1-365, renewed every time the app uses it |
+| `REDIS_URL` | none | Latest van position. Optional in development (memory), **required in production** |
 | `TRUST_PROXY` | `false` | `true` on Railway so rate limits see the real client IP |
 
 The server refuses to start if any variable is invalid.
@@ -96,13 +97,13 @@ cd server
 cp .env.example .env
 # Edit .env: choose a POSTGRES_PASSWORD (letters + digits only) and put the same
 # password in DATABASE_URL and TEST_DATABASE_URL where it says <password>.
-docker compose up -d          # starts PostgreSQL 18 on 127.0.0.1:5432
+docker compose up -d          # starts PostgreSQL 18 and Redis (127.0.0.1, ports from .env)
 docker compose ps             # wait until it says "healthy"
 pnpm db:migrate               # creates the tables in the dev database
 ```
 Check the database (also run this after any schema change):
 ```bash
-pnpm test:db                  # applies the migrations to the _test database and checks 142 safety, school-isolation, seed, login, trip and location rules
+pnpm test:db                  # applies the migrations to the _test database and checks 194 safety, school-isolation, seed, login, trip, live-tracking and cleanup rules (needs the Redis container too)
 pnpm test                     # all tests (database tests are skipped if TEST_DATABASE_URL is not set)
 ```
 Changing the schema: edit `src/db/schema.ts`, then `pnpm db:generate` (creates a new file in `drizzle/`), then `pnpm db:migrate`.
@@ -138,6 +139,19 @@ Add libraries with `npx expo install <package>` so versions match the Expo SDK.
 | POST | `/locations` | Driver | `{ points: [{ lat, lng, recordedAt, accuracyM?, speedMps?, headingDeg? }] }` (1-50) → `{ stored, ignored }`. 409 without an active trip |
 | GET | `/children` | Parent | Own children with van name and `tripActive` |
 | GET | `/children/:childId/location` | Parent | Latest van position, only during an active trip; 404 for anyone else's child |
+
+## Live tracking (Socket.io)
+Parents connect to the same server address with Socket.io, sending their access token: `io(url, { auth: { token } })`. Only parents may connect. Then:
+
+| Direction | Event | Payload | Meaning |
+|---|---|---|---|
+| app → server | `follow` (with ack) | `{ childId }` | Follow the van of one of my own children. Ack: `{ ok, van, tripActive, position }` or `{ ok: false, error }` (`not_found`, `bad_request`, `rate_limited`, `too_many`) |
+| app → server | `unfollow` (with ack) | `{ childId }` | Stop following |
+| server → app | `trip:started` | `{ vanId }` | The driver started the trip |
+| server → app | `position` | `{ vanId, tripId, lat, lng, accuracyM, speedMps, headingDeg, recordedAt }` | Newest van position (only during a trip) |
+| server → app | `trip:ended` | `{ vanId }` | Trip finished: hide the van |
+
+Rules and limits: DECISIONS D-025. The server never accepts a room name from the app.
 
 ## Seed the pilot school
 
